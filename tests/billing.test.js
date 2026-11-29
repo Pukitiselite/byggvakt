@@ -476,3 +476,32 @@ test("7-day free trial only for first-time subscribers", async () => {
   assert.equal(require("../api/_billing").trialDays(), 0);
   delete process.env.TRIAL_DAYS;
 });
+
+test("campaign coupon: applied while valid, ignored when expired; /api/promo shows places left", async () => {
+  const promoHandler = require("../api/promo");
+  installSupabase(); const st = mockStripe();
+  let coupon = { id: "JUL199", valid: true, amount_off: 4600, currency: "nok", duration_in_months: 3,
+    redeem_by: 1798757999, max_redemptions: 50, times_redeemed: 7 };
+  st.api.coupons = { retrieve: async (id) => { if (id !== coupon.id) throw Object.assign(new Error("No such coupon"), { code: "resource_missing" }); return coupon; } };
+  const deps = { stripe: st.api };
+  process.env.PROMO_COUPON_ID = "JUL199";
+
+  let r = await call(checkout(deps), authed("POST"));
+  assert.equal(r.code, 200);
+  let cs = Object.values(st.sessions)[0];
+  assert.deepEqual(cs.discounts, [{ coupon: "JUL199" }]);
+  assert.equal(cs.subscription_data.trial_period_days, 7);   // trial + discount together
+
+  const pr = mkRes(); await promoHandler({ method: "GET" }, pr, { stripe: st.api });
+  assert.deepEqual([pr.body.active, pr.body.price_now, pr.body.price_after, pr.body.months, pr.body.left, pr.body.total], [true, 199, 245, 3, 43, 50]);
+
+  // coupon no longer valid (deadline passed or all places taken) -> no discount, no offer shown
+  coupon = { ...coupon, valid: false };
+  for (const s of Object.values(st.sessions)) s.status = "expired";
+  r = await call(checkout(deps), authed("POST"));
+  cs = Object.values(st.sessions).find((x) => x.status === "open");
+  assert.equal(cs.discounts, undefined);
+  const pr2 = mkRes(); await promoHandler({ method: "GET" }, pr2, { stripe: st.api });
+  assert.equal(pr2.body.active, false);
+  delete process.env.PROMO_COUPON_ID;
+});

@@ -242,7 +242,32 @@ function trialDays() {
   return Number.isFinite(n) ? Math.max(0, Math.min(30, Math.floor(n))) : 0;
 }
 
+// Campaign coupon (e.g. JUL199). Applied only while Stripe says it is valid
+// (not past redeem_by, not over max_redemptions). Returns null when there is none.
+async function activePromo(stripe) {
+  const id = String(process.env.PROMO_COUPON_ID || "").trim();
+  if (!id) return null;
+  try {
+    const c = await stripe.coupons.retrieve(id);
+    if (!c || !c.valid) return null;
+    return {
+      id: c.id,
+      amount_off: c.amount_off || null,
+      percent_off: c.percent_off || null,
+      currency: c.currency || null,
+      duration_in_months: c.duration_in_months || null,
+      redeem_by: c.redeem_by || null,
+      max_redemptions: c.max_redemptions || null,
+      times_redeemed: c.times_redeemed || 0
+    };
+  } catch (err) {
+    log("warn", "promo.unavailable", { coupon: id, code: err.code });
+    return null;
+  }
+}
+
 module.exports = {
+  activePromo,
   trialDays,
   isFreeAccessUser,
   SUPABASE_URL,
