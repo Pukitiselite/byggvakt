@@ -101,6 +101,9 @@ function createHandler(deps = {}) {
       const days = billing.trialDays();
       const trial = days > 0 && !(sameMode && row) && subs.data.length === 0 ? days : 0;
 
+      // 6) Campaign discount (Stripe coupon) while it is still valid.
+      const promo = await billing.activePromo(stripe);
+
       const session = await stripe.checkout.sessions.create(
         {
           mode: "subscription",
@@ -109,13 +112,14 @@ function createHandler(deps = {}) {
           line_items: [{ price: priceId, quantity: 1 }],
           metadata,
           subscription_data: trial ? { metadata, trial_period_days: trial } : { metadata },
+          ...(promo ? { discounts: [{ coupon: promo.id }] } : {}),
           success_url: siteUrl + "/?payment=success",
           cancel_url: siteUrl + "/?payment=cancelled"
         },
-        { idempotencyKey: billing.checkoutIdempotencyKey(user.id, priceId + (trial ? ":trial" + trial : ""), customerId, siteUrl) }
+        { idempotencyKey: billing.checkoutIdempotencyKey(user.id, priceId + (trial ? ":trial" + trial : "") + (promo ? ":promo" + promo.id : ""), customerId, siteUrl) }
       );
 
-      billing.log("info", "checkout.created", { user_id: user.id, session: session.id, livemode: session.livemode, trial_days: trial });
+      billing.log("info", "checkout.created", { user_id: user.id, session: session.id, livemode: session.livemode, trial_days: trial, promo: promo ? promo.id : null });
       return res.status(200).json({ url: session.url });
     } catch (err) {
       billing.log("error", "checkout.failed", {

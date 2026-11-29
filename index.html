@@ -94,6 +94,8 @@ html:not(.store-app) .landing .store-only{display:none}html.store-app .landing .
 .example img{width:100%;height:auto;border-radius:12px;display:block}
 .example h3{margin:0 0 6px;font-size:16px}.example .ex-text{font-size:14px;line-height:1.55;white-space:pre-line;color:#33504a}
 .example .ex-pdf{display:inline-block;margin-top:10px;font-weight:700;color:var(--green)}
+.promo{display:inline-block;background:#ffd166;color:#3a2a00;font-weight:800;border-radius:12px;padding:10px 14px;margin:0 0 16px;font-size:15px;line-height:1.4}.promo s{opacity:.7;font-weight:600}
+.sub-promo{background:#fff4d6;border:1px solid #f3d27a;color:#4a3500;border-radius:12px;padding:10px 12px;margin:0 0 12px;font-weight:600}
 .trust{margin:16px 0 0;font-size:13px;color:#bfe3d6}
 html.store-app .landing .no-store{display:none!important}
 body.logged-out .intro,body.logged-out .stats,body.logged-out #projects{display:none}
@@ -101,7 +103,7 @@ body.logged-out .intro,body.logged-out .stats,body.logged-out #projects{display:
 #subStatus{min-height:0;margin:0 0 12px}#subStatus:empty{margin:0}
 .ai-panel{margin-bottom:20px}.ai-result{white-space:pre-wrap;background:#f3f7f4;border:1px solid var(--line);border-radius:12px;padding:16px;line-height:1.65;overflow-wrap:anywhere}.footer{font-size:13px;color:var(--muted);margin-top:24px}.hidden{display:none!important}
 .camera-btn{margin:6px 0 10px;width:100%;max-width:320px}.photo-analysis-todo{color:var(--muted);font-weight:600}.photo-meta{font-size:13px;color:var(--muted);margin-top:10px;line-height:1.6}.photo-meta a{color:var(--green)}.report-btn{margin:4px 0 10px;width:100%;max-width:320px}
-html.store-app #subPrice,html.store-app #subscribeButton,html.store-app #trialNote,html.store-app #manageButton,html.store-app #installCard{display:none!important}
+html.store-app #subPromo,html.store-app #subPrice,html.store-app #subscribeButton,html.store-app #trialNote,html.store-app #manageButton,html.store-app #installCard{display:none!important}
 @media(max-width:740px){.shell{padding:0 14px}.topbar{padding-top:15px;padding-bottom:15px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.project-grid{grid-template-columns:1fr}.card{padding:17px}.two{grid-template-columns:1fr;gap:0}.toolbar{flex-direction:column}.toolbar input,.toolbar select{min-width:0}.intro .btn{width:100%}.dialog-body{padding:16px}.gallery{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style>
@@ -112,6 +114,7 @@ html.store-app #subPrice,html.store-app #subscribeButton,html.store-app #trialNo
 <section id="landing" class="landing hidden" aria-labelledby="landingTitle">
   <h1 id="landingTitle">Ta bilde av skaden – få AI-vurdering og skaderapport til forsikringen</h1>
   <p class="lead">Byggvakt AI forklarer hva du ser på bildet, mulige årsaker og trygge tiltak – og lager en PDF-rapport med tidspunkt og GPS. Alt samlet per prosjekt.</p>
+  <p id="promoLine" class="promo no-store hidden"></p>
   <div class="cta">
     <button id="landingTrial" class="btn-trial" type="button"><span class="no-store">Prøv gratis i 7 dager</span><span class="store-only">Opprett gratis konto</span></button>
     <a class="btn-ghost" href="#landingExample">Se et eksempel</a>
@@ -150,6 +153,7 @@ Trygge tiltak: Kontroller rør og koblinger, mål fukt før lukking, reparer dam
   <section class="card" style="margin-bottom:20px">
   <h2>Byggvakt AI abonnement</h2>
   <p id="subPrice">245 kr per måned · <strong>7 dager gratis</strong> for nye kunder</p>
+  <p id="subPromo" class="sub-promo hidden"></p>
   <p id="subStatus" class="message" role="status" aria-live="polite"></p>
   <button id="subscribeButton" class="btn" type="button"><span id="subscribeText">Prøv gratis i 7 dager</span></button>
   <p id="trialNote" class="muted" style="margin:8px 0 0">Ingen betaling de første 7 dagene. Deretter 245 kr per måned – avslutt når som helst før prøveperioden er over, så betaler du ingenting.</p>
@@ -347,6 +351,20 @@ async function removePhotoFiles(paths){
 }
 $("search").addEventListener("input",render);$("filter").addEventListener("change",render);
 $("export").addEventListener("click",()=>{if(!user||!cloudReady){authMessage(t("aiNeedLogin"));return}const blob=new Blob([JSON.stringify({format:"byggvakt-projects-v2",exportedAt:new Date().toISOString(),projects},null,2)],{type:"application/json"});const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="byggvakt-backup-"+new Date().toISOString().slice(0,10)+".json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)});
+// Campaign (Stripe coupon): numbers come from /api/promo, so the page never shows an offer that has ended
+let promoInfo=null;
+function renderPromo(){
+  const p=promoInfo,on=!!(p&&p.active)&&!window.IS_STORE_APP;
+  $("promoLine").classList.toggle("hidden",!on);
+  $("subPromo").classList.toggle("hidden",!on||($("subscribeButton").classList.contains("hidden")));
+  if(!on)return;
+  const until=p.until?new Date(p.until).toLocaleDateString("nb-NO",{day:"numeric",month:"long"}):"";
+  const left=p.left!=null?` · Kun ${p.total} plasser – ${p.left} igjen`:"";
+  $("promoLine").innerHTML="";
+  $("promoLine").append("🎄 Julekampanje: ",Object.assign(document.createElement("s"),{textContent:p.price_after+" kr"})," "+p.price_now+" kr/mnd de første "+p.months+" månedene + 7 dager gratis"+left+(until?" · Gjelder til "+until:""));
+  $("subPromo").textContent="🎄 Julekampanje: "+p.price_now+" kr/mnd de første "+p.months+" månedene (deretter "+p.price_after+" kr)"+left+(until?". Gjelder til "+until+".":".");
+}
+if(!window.IS_STORE_APP)fetch("/api/promo").then(r=>r.json()).then(d=>{promoInfo=d;renderPromo()}).catch(()=>{});
 $("landingTrial").addEventListener("click",()=>{showAuthForm("loginForm");authMessage(lang==="en"?"Enter your e-mail, choose a password and press «Create account». Then confirm your e-mail.":"Skriv e-post, velg et passord og trykk «Opprett konto». Bekreft deretter e-posten din.");$("authPanel").scrollIntoView({behavior:"smooth",block:"start"});setTimeout(()=>$("loginEmail").focus({preventScroll:true}),400)});
 $("toggleAuth").addEventListener("click",()=>{const box=$("authContent");if(box.classList.contains("hidden"))showAuthForm("loginForm");else box.classList.add("hidden")});
 $("forgotButton").addEventListener("click",()=>{$("recoveryEmail").value=$("loginEmail").value;showAuthForm("forgotForm");authMessage("")});
@@ -673,6 +691,7 @@ async function refreshSubscription() {
     const td = Number(data.trial_days) || 0;
     $("subscribeText").textContent = td > 0 ? "Prøv gratis i " + td + " dager" : "Start abonnement";
     $("trialNote").classList.toggle("hidden", !(td > 0 && !data.active));
+    setTimeout(renderPromo, 0);
     $("subPrice").textContent = td > 0 ? "245 kr per måned · " + td + " dager gratis for nye kunder" : "245 kr per måned";
 
     // Anyone who has (or had) a subscription can manage it: cancel, renew, change card, invoices
